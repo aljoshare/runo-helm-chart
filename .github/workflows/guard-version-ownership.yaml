@@ -1,0 +1,36 @@
+name: guard version ownership
+
+# The chart `version` and `.release-please-manifest.json` are owned exclusively
+# by release-please. Bumping runo's `appVersion` must NOT touch them: doing so
+# creates "phantom" untagged versions (e.g. 0.8.1, 0.9.1) that break
+# release-please's diff anchoring and cause every release to list the entire
+# commit history. This workflow fails any PR that modifies them outside of a
+# release-please release PR.
+
+on: pull_request
+
+jobs:
+  guard-version-ownership:
+    # release-please release PRs legitimately bump the version + manifest, so
+    # they are the only actor allowed to touch them.
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+
+      - name: Fail if release-please manifest was modified
+        run: |
+          if [[ -n "$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- .release-please-manifest.json)" ]]; then
+            echo "::error::'.release-please-manifest.json' must only be modified by release-please. Do not edit it when bumping runo's appVersion."
+            exit 1
+          fi
+
+      - name: Fail if chart version was modified (only appVersion may change)
+        run: |
+          if git diff origin/${{ github.base_ref }}...HEAD -- runo/Chart.yaml | grep -qE '^[-+]\s*version:'; then
+            echo "::error::The chart 'version' field is owned by release-please. When bumping runo, change only 'appVersion' in runo/Chart.yaml."
+            exit 1
+          fi
